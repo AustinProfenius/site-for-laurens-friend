@@ -1,36 +1,82 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# jackreilly.org
 
-## Getting Started
+A multi-page portfolio site highlighting **Jack Reilly** — Finance Risk Associate at Wells Fargo, Mizzou alum.
 
-First, run the development server:
+## Stack
+
+- **Next.js 16** (App Router) + **React 19** + **TypeScript**
+- **Tailwind CSS v4**
+- **Framer Motion** (restrained scroll-reveal)
+- **Zod** + Server Actions for the contact form
+- **next-themes** light/dark
+- Deploys to **Vercel** with zero config
+
+## Getting started
 
 ```bash
+npm install
+cp .env.example .env.local   # optional: set NEXT_PUBLIC_SITE_URL
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+App runs at <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Routes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `/` — Hero, "Currently" highlight, "What drives me"
+- `/about` — Full bio + strengths
+- `/experience` — Timeline of every role
+- `/education` — Mizzou + Kirkwood
+- `/contact` — Contact form (currently logs to server console — see below)
 
-## Learn More
+## Source of truth
 
-To learn more about Next.js, take a look at the following resources:
+All resume content lives in [`src/lib/profile.ts`](src/lib/profile.ts). Edit one file to update name, headline, experience, education, skills, and the LinkedIn URL.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The headshot is [`public/jack.jpg`](public/jack.jpg).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Wiring real email delivery
 
-## Deploy on Vercel
+The contact server action ([`src/actions/contact.ts`](src/actions/contact.ts)) currently validates input with Zod and `console.log`s the payload — no email is sent. To turn it on:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. `npm install resend`
+2. In Vercel project settings (or `.env.local` for local dev), set:
+   - `RESEND_API_KEY`
+   - `CONTACT_TO_EMAIL` (where messages should be delivered)
+3. Replace the `console.log("[contact]", parsed.data);` line with:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```ts
+import { Resend } from "resend";
+const resend = new Resend(process.env.RESEND_API_KEY);
+await resend.emails.send({
+  from: "Jack's Site <noreply@jackreilly.org>",
+  to: process.env.CONTACT_TO_EMAIL!,
+  replyTo: parsed.data.email,
+  subject: `New message from ${parsed.data.name}`,
+  text: parsed.data.message,
+});
+```
+
+That's the entire integration — no schema changes, no DB.
+
+## Deployment
+
+```bash
+npx vercel link
+npx vercel deploy --prod
+```
+
+Set `NEXT_PUBLIC_SITE_URL` to your production domain so OG / canonical URLs resolve correctly.
+
+## Build
+
+```bash
+npm run build
+npm run start
+```
+
+## Lint
+
+```bash
+npm run lint
+```
