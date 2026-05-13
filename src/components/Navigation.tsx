@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -48,9 +49,18 @@ export function Navigation() {
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6 md:px-8">
         <Link
           href="/"
-          className="font-serif text-xl tracking-tight text-foreground"
+          aria-label="Jack Reilly — home"
+          className="group flex items-center gap-3 text-foreground"
         >
-          Jack Reilly
+          <Image
+            src="/jr-logo.png"
+            alt=""
+            width={36}
+            height={36}
+            priority
+            className="h-9 w-9 rounded-md shadow-sm transition-transform group-hover:-rotate-2"
+          />
+          <span className="font-serif text-xl tracking-tight">Jack Reilly</span>
         </Link>
 
         <nav className="hidden items-center gap-8 md:flex">
