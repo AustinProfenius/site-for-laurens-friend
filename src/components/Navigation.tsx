@@ -55,10 +55,10 @@ export function Navigation() {
           <Image
             src="/jr-logo.png"
             alt=""
-            width={36}
-            height={36}
+            width={48}
+            height={48}
             priority
-            className="h-9 w-9 rounded-md shadow-sm transition-transform group-hover:-rotate-2"
+            className="h-12 w-12 rounded-md shadow-sm transition-transform group-hover:-rotate-2"
           />
           <span className="font-serif text-xl tracking-tight">Jack Reilly</span>
         </Link>
