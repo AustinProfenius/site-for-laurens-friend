@@ -3,6 +3,11 @@
  *
  * Reads its config from NEXT_PUBLIC_* env vars so the public values (API URL,
  * tenant slug, form slug, Turnstile site key) ship to the browser bundle.
+ *
+ * `getLeadsConfig()` returns a result object instead of throwing — Next.js
+ * prerenders /contact at build time, and a missing-config throw there would
+ * break the entire deploy. With a result type the component can render a
+ * graceful "contact form unavailable" fallback when env is incomplete.
  */
 
 export type LeadsConfig = {
@@ -12,17 +17,32 @@ export type LeadsConfig = {
   turnstileSiteKey: string;
 };
 
-export function getLeadsConfig(): LeadsConfig {
+export type LeadsConfigResult =
+  | { ok: true; config: LeadsConfig }
+  | { ok: false; missing: string[] };
+
+export function getLeadsConfig(): LeadsConfigResult {
   const apiUrl = process.env.NEXT_PUBLIC_LEADS_API_URL;
   const tenantSlug = process.env.NEXT_PUBLIC_LEADS_TENANT_SLUG;
   const formSlug = process.env.NEXT_PUBLIC_LEADS_FORM_SLUG;
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-  if (!apiUrl || !tenantSlug || !formSlug || !turnstileSiteKey) {
-    throw new Error(
-      "Missing leads/Turnstile config — check NEXT_PUBLIC_LEADS_* and NEXT_PUBLIC_TURNSTILE_SITE_KEY in .env.local",
-    );
-  }
-  return { apiUrl, tenantSlug, formSlug, turnstileSiteKey };
+
+  const missing: string[] = [];
+  if (!apiUrl) missing.push("NEXT_PUBLIC_LEADS_API_URL");
+  if (!tenantSlug) missing.push("NEXT_PUBLIC_LEADS_TENANT_SLUG");
+  if (!formSlug) missing.push("NEXT_PUBLIC_LEADS_FORM_SLUG");
+  if (!turnstileSiteKey) missing.push("NEXT_PUBLIC_TURNSTILE_SITE_KEY");
+
+  if (missing.length > 0) return { ok: false, missing };
+  return {
+    ok: true,
+    config: {
+      apiUrl: apiUrl!,
+      tenantSlug: tenantSlug!,
+      formSlug: formSlug!,
+      turnstileSiteKey: turnstileSiteKey!,
+    },
+  };
 }
 
 export type InquiryPayload = {
@@ -53,11 +73,12 @@ export type InquiryFailure = {
 export type InquiryResult = InquirySuccess | InquiryFailure;
 
 export async function submitInquiry(args: {
+  config: LeadsConfig;
   payload: InquiryPayload;
   turnstileToken: string;
   context?: InquiryContext;
 }): Promise<InquiryResult> {
-  const cfg = getLeadsConfig();
+  const { config: cfg } = args;
 
   let response: Response;
   try {

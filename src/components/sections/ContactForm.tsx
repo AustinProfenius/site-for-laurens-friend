@@ -10,6 +10,7 @@ import {
   collectBrowserContext,
   getLeadsConfig,
   submitInquiry,
+  type LeadsConfig,
 } from "@/lib/leadsClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,35 @@ import { Label } from "@/components/ui/label";
 type FieldErrors = Partial<Record<keyof ContactInput, string[]>>;
 
 export function ContactForm() {
-  const cfg = getLeadsConfig();
+  const cfgResult = getLeadsConfig();
+
+  if (!cfgResult.ok) {
+    // Vercel may build with incomplete env; render a graceful fallback rather
+    // than crashing prerender. Once the env vars are populated and a redeploy
+    // runs, the real form takes over without any code change.
+    return (
+      <div className="rounded-lg border border-amber-400/50 bg-amber-400/10 p-4 text-sm">
+        <p className="font-medium">Contact form is temporarily unavailable.</p>
+        <p className="mt-2 text-muted">
+          In the meantime, email Jack directly at{" "}
+          <a href="mailto:reillyje@gmail.com" className="underline">
+            reillyje@gmail.com
+          </a>
+          .
+        </p>
+        {process.env.NODE_ENV !== "production" && (
+          <p className="mt-2 text-xs text-muted">
+            Dev hint: missing env — {cfgResult.missing.join(", ")}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return <ContactFormReady config={cfgResult.config} />;
+}
+
+function ContactFormReady({ config: cfg }: { config: LeadsConfig }) {
   const turnstileRef = useRef<TurnstileInstance | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -57,6 +86,7 @@ export function ContactForm() {
     setPending(true);
     try {
       const result = await submitInquiry({
+        config: cfg,
         payload: { ...parsed.data, website: honeypot },
         turnstileToken: token,
         context: collectBrowserContext(),
