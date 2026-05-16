@@ -1,47 +1,88 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
-import { useFormStatus } from "react-dom";
+import { useRef, useState, type FormEvent } from "react";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { toast } from "sonner";
 import { ArrowRight } from "lucide-react";
-import { submitContact, type ContactState } from "@/actions/contact";
+
+import { ContactSchema, type ContactInput } from "@/lib/validation";
+import {
+  collectBrowserContext,
+  getLeadsConfig,
+  submitInquiry,
+} from "@/lib/leadsClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 
-const initial: ContactState = { ok: false };
-
-function SubmitButton() {
-  const { pending } = useFormStatus();
-  return (
-    <Button type="submit" size="lg" disabled={pending}>
-      {pending ? "Sending…" : "Send message"}
-      {!pending && <ArrowRight className="h-4 w-4" />}
-    </Button>
-  );
-}
+type FieldErrors = Partial<Record<keyof ContactInput, string[]>>;
 
 export function ContactForm() {
-  const [state, formAction] = useActionState(submitContact, initial);
+  const cfg = getLeadsConfig();
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
-    if (state.ok && state.message) {
-      toast.success(state.message);
-      formRef.current?.reset();
-    } else if (!state.ok && state.message) {
-      toast.error(state.message);
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrors({});
+
+    const formEl = event.currentTarget;
+    const data = new FormData(formEl);
+
+    const parsed = ContactSchema.safeParse({
+      name: data.get("name"),
+      email: data.get("email"),
+      message: data.get("message"),
+    });
+
+    if (!parsed.success) {
+      setErrors(parsed.error.flatten().fieldErrors as FieldErrors);
+      toast.error("Please fix the highlighted fields.");
+      return;
     }
-  }, [state]);
+
+    const honeypot = String(data.get("website") ?? "");
+    // The widget exposes the current token via getResponse(); if it's missing
+    // the challenge hasn't completed yet.
+    const token = turnstileRef.current?.getResponse() ?? "";
+    if (!token) {
+      toast.error("Quick anti-spam check still loading — give it a second and try again.");
+      return;
+    }
+
+    setPending(true);
+    try {
+      const result = await submitInquiry({
+        payload: { ...parsed.data, website: honeypot },
+        turnstileToken: token,
+        context: collectBrowserContext(),
+      });
+
+      if (result.accepted) {
+        toast.success("Thanks — Jack will be in touch.");
+        formRef.current?.reset();
+        // Reset Turnstile so the next submission gets a fresh token; the
+        // existing one is single-use.
+        turnstileRef.current?.reset();
+      } else {
+        toast.error(result.message);
+        // Rate-limit / Turnstile failures often correlate with a stale token;
+        // refresh the widget so the user can retry without reloading.
+        if (result.status === 429 || result.code === "FORBIDDEN") {
+          turnstileRef.current?.reset();
+        }
+      }
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
-    <form
-      ref={formRef}
-      action={formAction}
-      className="space-y-6"
-      noValidate
-    >
+    <form ref={formRef} onSubmit={onSubmit} className="space-y-6" noValidate>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="name">Name</Label>
@@ -50,12 +91,12 @@ export function ContactForm() {
             name="name"
             autoComplete="name"
             required
-            aria-invalid={Boolean(state.errors?.name)}
-            aria-describedby={state.errors?.name ? "name-error" : undefined}
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? "name-error" : undefined}
           />
-          {state.errors?.name && (
+          {errors.name && (
             <p id="name-error" className="text-xs text-red-500">
-              {state.errors.name[0]}
+              {errors.name[0]}
             </p>
           )}
         </div>
@@ -68,12 +109,12 @@ export function ContactForm() {
             type="email"
             autoComplete="email"
             required
-            aria-invalid={Boolean(state.errors?.email)}
-            aria-describedby={state.errors?.email ? "email-error" : undefined}
+            aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? "email-error" : undefined}
           />
-          {state.errors?.email && (
+          {errors.email && (
             <p id="email-error" className="text-xs text-red-500">
-              {state.errors.email[0]}
+              {errors.email[0]}
             </p>
           )}
         </div>
@@ -85,22 +126,46 @@ export function ContactForm() {
           id="message"
           name="message"
           required
-          aria-invalid={Boolean(state.errors?.message)}
-          aria-describedby={state.errors?.message ? "message-error" : undefined}
+          aria-invalid={Boolean(errors.message)}
+          aria-describedby={errors.message ? "message-error" : undefined}
           placeholder="Tell Jack a bit about what's on your mind."
         />
-        {state.errors?.message && (
+        {errors.message && (
           <p id="message-error" className="text-xs text-red-500">
-            {state.errors.message[0]}
+            {errors.message[0]}
           </p>
         )}
       </div>
+
+      {/* Honeypot: visually hidden, off the tab order. Real users never see or
+          fill this; bots that fill every field on a page do. The backend
+          silently drops submissions where this is non-empty. */}
+      <div aria-hidden="true" className="absolute -left-[9999px] top-auto h-px w-px overflow-hidden">
+        <label htmlFor="website">Website</label>
+        <input
+          id="website"
+          name="website"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          defaultValue=""
+        />
+      </div>
+
+      <Turnstile
+        ref={turnstileRef}
+        siteKey={cfg.turnstileSiteKey}
+        options={{ theme: "auto", size: "flexible" }}
+      />
 
       <div className="flex items-center justify-between gap-4 pt-2">
         <p className="text-xs text-muted">
           Replies usually come within a few business days.
         </p>
-        <SubmitButton />
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? "Sending…" : "Send message"}
+          {!pending && <ArrowRight className="h-4 w-4" />}
+        </Button>
       </div>
     </form>
   );
